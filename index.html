@@ -5,8 +5,10 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>나만의 페이지</title>
 <meta name="robots" content="noindex,nofollow">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'self' https://api.github.com; img-src 'self' data:; base-uri 'none'; form-action 'none'">
-<link rel="icon" href="data:,">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'self' https://api.github.com; img-src 'self' data:; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#b8f5d0">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#0c0d0c);--ink:light-dark(#0c0d0c,#f3f5f3);--soft:light-dark(#565b57,#a5aca7);--line:light-dark(#dcdfdc,#2c302d);--hover:light-dark(#f1f4f1,#1a1d1b);--mint:#b8f5d0;--onmint:#0c0d0c;--bad:light-dark(#b3261e,#ff9a91)}
@@ -81,13 +83,23 @@ label input{display:block;width:100%;height:46px;margin-top:4px;padding:0 12px;f
 .foot #note{padding:0}
 #gdlg p{font-size:15px;margin:0 0 14px}#gdlg a{color:inherit}
 @media(max-width:600px){#pins{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:18px}#pins a{min-height:84px;padding:12px;gap:8px}#pins b{font-size:17px}#pins span{font-size:13px}#q{flex:1 1 100%}#pins p{grid-column:1/-1}}
+#gate #wait{margin:-10px 0 18px;overflow-wrap:anywhere}
+#gate .keep{display:flex;align-items:center;gap:10px;min-height:44px;font-size:15px;cursor:pointer}
+#gate .keep input{width:22px;height:22px;margin:0;flex:none;accent-color:#0c0d0c}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:-4px 0 14px}.chips:empty{display:none}
+.chips button{min-height:40px;padding:0 12px;font-size:14px}
+.foot .end{flex-wrap:wrap}
+#qdlg h3{padding:0 0 4px;color:var(--ink)}#qdlg p{margin:0 0 18px;font-size:15px}
+#mark{display:inline-block;padding:11px 16px;border-radius:8px;background:var(--mint);color:var(--onmint);text-decoration:none;font-weight:500;cursor:grab}
 </style>
 </head>
 <body>
 <section id="gate"><form id="unlock" novalidate>
   <h1>나만의 페이지</h1>
+  <p id="wait" hidden></p>
   <input type="text" autocomplete="username" value="my-page" hidden>
   <label>비밀번호<input id="pw" type="password" autocomplete="current-password" autofocus></label>
+  <label class="keep"><input id="keep" type="checkbox">이 기기에서 30일 동안 묻지 않기</label>
   <p id="perr" role="alert" hidden></p>
   <button id="go">열기</button>
   <noscript>이 페이지는 자바스크립트가 필요합니다.</noscript>
@@ -100,16 +112,17 @@ label input{display:block;width:100%;height:46px;margin-top:4px;padding:0 12px;f
 <main class="in">
   <div class="bar"><span id="tabs" style="display:contents"></span><i></i><button id="edit" aria-pressed="false">편집</button><button id="add" class="main">사이트 추가</button></div>
   <div id="list"></div>
-  <div class="foot"><p id="note" role="status"></p><div class="end"><button id="link">GitHub 연결</button><button id="lock">잠그기</button></div></div>
+  <div class="foot"><p id="note" role="status"></p><div class="end"><button id="quick">빠른 추가</button><button id="link">GitHub 연결</button><button id="lock">잠그기</button></div></div>
 </main>
 <dialog id="dlg" aria-labelledby="dt"><form id="form" novalidate>
   <h2 id="dt">사이트 추가</h2>
   <label>주소<input id="f-url" inputmode="url" placeholder="example.com" autocomplete="off"></label>
   <label>이름<input id="f-name" autocomplete="off"></label>
   <label>어떤 때 보는지<input id="f-desc" autocomplete="off"></label>
-  <label>분야 (예: 업무, 여행, 쇼핑)<input id="f-board" list="boards" autocomplete="off"></label>
-  <label>묶음 (분야 안의 작은 제목)<input id="f-group" list="groups" autocomplete="off"></label>
-  <datalist id="boards"></datalist><datalist id="groups"></datalist>
+  <label>분야 (예: 업무, 여행, 쇼핑)<input id="f-board" autocomplete="off"></label>
+  <div class="chips" id="c-board"></div>
+  <label>묶음 (분야 안의 작은 제목)<input id="f-group" autocomplete="off"></label>
+  <div class="chips" id="c-group"></div>
   <p id="err" role="alert" hidden></p>
   <div class="end"><button type="button" id="cancel">취소</button><button class="main">저장</button></div>
 </form></dialog>
@@ -122,6 +135,15 @@ label input{display:block;width:100%;height:46px;margin-top:4px;padding:0 12px;f
   <p id="gerr" role="alert" style="color:var(--bad)" hidden></p>
   <div class="end"><button type="button" id="gcancel">취소</button><button class="main">연결</button></div>
 </form></dialog>
+<dialog id="qdlg" aria-labelledby="qt">
+  <h2 id="qt">빠른 추가</h2>
+  <h3>안드로이드 폰</h3>
+  <p>크롬에서 이 페이지를 열고 메뉴(⋮) → 홈 화면에 추가 → 설치를 누르세요. 그다음부터 어떤 사이트에서든 공유 → 나만의 페이지를 누르면 추가 창이 열립니다.</p>
+  <h3>PC</h3>
+  <p>아래 버튼을 북마크바로 끌어다 놓으세요. 사이트를 보다가 누르면 추가 창이 열립니다.</p>
+  <p><a id="mark" href="#">내 페이지에 추가</a></p>
+  <div class="end"><button id="qclose">닫기</button></div>
+</dialog>
 <div id="toast" role="status" hidden><span id="tmsg"></span><button id="undo">되돌리기</button></div>
 
 </div>

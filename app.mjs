@@ -6,6 +6,7 @@ const host=u=>link(u)?.hostname.replace(/^www\./,'')||'';
 const uniq=a=>[...new Set(a.filter(Boolean))];
 
 let sites=[], tab='전체', editing=false, editId=null, timer;
+let pending=null; // 공유·북마크 버튼으로 받은 {url,name}
 let key=null, head=null, base=0, gh=null, busy=false; // head: vault.json의 salt·iter, gh: {repo,token}
 const sorted=()=>[...sites].sort((a,b)=>a.order-b.order);
 const starSvg='<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.8 6.3.8-4.6 4.4 1.2 6.3L12 17.2 6.4 20.3l1.2-6.3L3 9.6l6.3-.8z"/></svg>';
@@ -23,8 +24,6 @@ function draw(){
   const row=s=>`<li><div class="row">${A(s,`<b>${esc(s.name)}</b><small>${esc(host(s.url))}</small><p>${esc(s.desc)}</p>`)}<button class="star" data-act="fav" data-id="${esc(s.id)}" data-k="f-${esc(s.id)}" aria-pressed="${!!s.fav}" aria-label="${esc(s.name)} 상단 고정">${starSvg}</button></div>${editing?`<div class="tools">${[['up','위로'],['down','아래로'],['mod','수정'],['del','삭제']].map(([a,t])=>`<button data-act="${a}" data-id="${esc(s.id)}" data-k="${a}-${esc(s.id)}" aria-label="${esc(s.name)} ${t}">${t}</button>`).join('')}</div>`:''}</li>`;
   $('list').innerHTML=uniq(show.map(s=>s.board)).map(b=>{const g=show.filter(s=>s.board===b);return `<section><h2>${esc(b)}</h2><div class="cols">${uniq(g.map(s=>s.group)).map(n=>`<div class="group"><h3>${esc(n)}${editing?`<button data-act="new" data-board="${esc(b)}" data-group="${esc(n)}" aria-label="${esc(n)}에 추가">추가</button>`:''}</h3><ul>${g.filter(s=>s.group===n).map(row).join('')}</ul></div>`).join('')}</div></section>`}).join('')
     ||`<p class="none">${q?'검색 결과가 없습니다.':'아직 사이트가 없습니다. ‘사이트 추가’로 첫 링크를 넣어 보세요.'}</p>`;
-  $('boards').innerHTML=boards.map(b=>`<option value="${esc(b)}">`).join('');
-  $('groups').innerHTML=uniq(all.map(s=>s.group)).map(b=>`<option value="${esc(b)}">`).join('');
   $('note').textContent=gh?'바꾼 내용은 GitHub에 암호화되어 저장됩니다. 다른 기기에는 1~2분 뒤 보입니다.':'이 기기는 보기 전용입니다. 편집하려면 GitHub을 연결하세요.';
   $('link').textContent=gh?'GitHub 연결 해제':'GitHub 연결';
   if(f)[...document.querySelectorAll('[data-k]')].find(e=>e.dataset.k===f)?.focus();
@@ -62,8 +61,46 @@ const F=['url','name','desc','board','group'];
 function open(s,vals){
   editId=s?.id||null;$('dt').textContent=s?'사이트 수정':'사이트 추가';$('err').hidden=true;
   const v=vals||s||{board:tab==='전체'?'':tab};F.forEach(k=>$('f-'+k).value=v[k]||'');
+  chips();
   if(!$('dlg').open)$('dlg').showModal();
 }
+/* 이미 있는 분야·묶음은 눌러서 고르기 */
+function chips(){
+  const b=$('f-board').value.trim(),g=$('f-group').value.trim(),all=sorted();
+  const set=(id,list,cur)=>$(id).innerHTML=list.map(x=>`<button type="button" data-v="${esc(x)}" aria-pressed="${x===cur}">${esc(x)}</button>`).join('');
+  set('c-board',uniq(all.map(s=>s.board)),b);set('c-group',uniq(all.filter(s=>s.board===b).map(s=>s.group)),g);
+}
+$('f-board').oninput=$('f-group').oninput=chips;
+for(const k of ['board','group'])$('c-'+k).onclick=e=>{
+  const c=e.target.closest('[data-v]');if(!c)return;
+  if(k==='board'&&$('f-board').value!==c.dataset.v)$('f-group').value='';
+  $('f-'+k).value=c.dataset.v;chips();
+};
+/* 빠른 추가: #add={url,title,text}. 창만 채우고, 저장은 직접 눌러야 함 */
+function take(){
+  if(!location.hash.startsWith('#add='))return;
+  let d={};try{d=JSON.parse(decodeURIComponent(location.hash.slice(5)))||{}}catch{}
+  history.replaceState(null,'',location.pathname);
+  const str=x=>typeof x==='string'?x.slice(0,2000):'', text=str(d.text), title=str(d.title);
+  const url=[str(d.url),text,title].map(s=>s.match(/https?:\/\/\S+/)?.[0]).find(u=>link(u));
+  if(!url){$('perr').textContent='공유한 내용에서 주소를 찾지 못했습니다.';$('perr').hidden=false;if(key)toast('공유한 내용에서 주소를 찾지 못했습니다.');return}
+  pending={url,name:(title.replace(url,'').trim()||text.replace(url,'').trim()).replace(/\s+/g,' ').slice(0,80)};
+  $('wait').textContent='추가할 사이트: '+(pending.name||host(url));$('wait').hidden=false;
+  if(key)addPending();
+}
+function addPending(){
+  if(!pending||!ready())return;
+  const p=pending;pending=null;document.querySelectorAll('dialog[open]').forEach(d=>d.close());
+  open(null,{...p,board:tab==='전체'?'':tab});
+}
+addEventListener('hashchange',take);
+$('quick').onclick=()=>{
+  // %23은 실행될 때 #으로 풀립니다
+  $('mark').href="javascript:void window.open('"+location.origin+location.pathname+"%23add='+encodeURIComponent(JSON.stringify({url:location.href,title:document.title})))";
+  $('qdlg').showModal();
+};
+$('mark').onclick=e=>{e.preventDefault();toast('누르지 말고 북마크바로 끌어다 놓으세요.')};
+$('qclose').onclick=()=>$('qdlg').close();
 $('form').onsubmit=async e=>{
   e.preventDefault();
   const v=Object.fromEntries(F.map(k=>[k,$('f-'+k).value.trim()]));
@@ -117,26 +154,56 @@ $('gform').onsubmit=async e=>{
   try{
     const cur=await pull(g);sites=cur.sites;base=cur.updated;gh=g;
     let kept=true;try{localStorage.setItem(KEY,JSON.stringify(await seal(key,g)))}catch{kept=false}
-    $('g-token').value='';$('gdlg').close();draw();toast(kept?'연결되었습니다. 이제 이 기기에서 편집할 수 있습니다.':'연결되었지만 브라우저가 저장을 막아, 다음에 다시 연결해야 합니다.');
+    $('g-token').value='';$('gdlg').close();draw();toast(kept?'연결되었습니다. 이제 이 기기에서 편집할 수 있습니다.':'연결되었지만 브라우저가 저장을 막아, 다음에 다시 연결해야 합니다.');addPending();
   }catch(e){console.error(e);fail(why(e))}
 };
-/* 잠금 화면 */
-$('lock').onclick=()=>location.reload();
+/* 이 기기 기억하기: 비밀번호가 아니라, 밖으로 꺼낼 수 없는 열쇠를 30일 보관 */
+const DAYS=30;
+async function store(mode,run){
+  const d=await new Promise((ok,no)=>{const r=indexedDB.open('my-page',1);r.onupgradeneeded=()=>r.result.createObjectStore('k');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+  try{return await new Promise((ok,no)=>{const t=d.transaction('k',mode),r=run(t.objectStore('k'));t.oncomplete=()=>ok(r.result);t.onerror=t.onabort=()=>no(t.error)})}
+  finally{d.close()}
+}
+const forget=()=>store('readwrite',s=>s.delete('key')).catch(console.error);
+const say=m=>{$('perr').textContent=m;$('perr').hidden=!m};
+const wait=on=>{$('go').disabled=on;$('go').textContent=on?'여는 중':'열기'};
+async function vault(){
+  const r=await fetch('vault.json?t='+Date.now(),{cache:'no-store'});
+  if(!r.ok)throw Object.assign(Error('vault '+r.status),{status:r.status});
+  return r.json();
+}
+async function enter(k,box,d){
+  key=k;head={salt:box.salt,iter:box.iter};sites=d.sites;base=d.updated;$('pw').value='';
+  try{const s=JSON.parse(localStorage.getItem(KEY));if(s)gh=await unseal(key,s)}catch{gh=null}
+  $('gate').hidden=true;$('app').hidden=false;draw();
+  if(gh)try{const c=await pull(gh);sites=c.sites;base=c.updated;draw()}catch(e){console.error(e);toast(why(e))}
+  addPending();
+}
+const lost=e=>{console.error(e);say(e.status===404?'아직 비밀번호가 설정되지 않았습니다.':'불러오지 못했습니다. 인터넷 연결을 확인해 주세요.')};
+$('lock').onclick=async()=>{await forget();location.reload()};
 $('unlock').onsubmit=async e=>{
   e.preventDefault();
-  const b=$('go'), say=m=>{$('perr').textContent=m;$('perr').hidden=!m};
   if(!$('pw').value)return say('비밀번호를 입력해 주세요.');
-  b.disabled=true;b.textContent='여는 중';say('');
+  wait(true);say('');
   try{
-    const r=await fetch('vault.json?t='+Date.now(),{cache:'no-store'});
-    if(r.status===404)return say('아직 비밀번호가 설정되지 않았습니다.');
-    if(!r.ok)throw Error('vault '+r.status);
-    const box=await r.json(), k=await deriveKey($('pw').value,box.salt,box.iter);
+    const box=await vault(), k=await deriveKey($('pw').value,box.salt,box.iter);
     let d;try{d=await unseal(k,box)}catch{$('pw').select();return say('비밀번호가 맞지 않습니다.')}
-    key=k;head={salt:box.salt,iter:box.iter};sites=d.sites;base=d.updated;$('pw').value='';
-    try{const s=JSON.parse(localStorage.getItem(KEY));if(s)gh=await unseal(key,s)}catch{gh=null}
-    $('gate').hidden=true;$('app').hidden=false;draw();
-    if(gh)try{const c=await pull(gh);sites=c.sites;base=c.updated;draw()}catch(e){console.error(e);toast(why(e))}
-  }catch(e){console.error(e);say('불러오지 못했습니다. 인터넷 연결을 확인해 주세요.')}
-  finally{b.disabled=false;b.textContent='열기'}
+    if($('keep').checked)await store('readwrite',s=>s.put({k,salt:box.salt,until:Date.now()+DAYS*864e5},'key')).catch(console.error);
+    await enter(k,box,d);
+  }catch(e){lost(e)}
+  finally{wait(false)}
 };
+(async()=>{
+  take();
+  navigator.serviceWorker?.register('sw.js').catch(console.error);
+  const m=await store('readonly',s=>s.get('key')).catch(()=>null);
+  if(!m)return;
+  if(m.until<Date.now())return forget();
+  wait(true);
+  try{
+    const box=await vault();
+    if(box.salt!==m.salt){await forget();return say('비밀번호가 바뀌었습니다. 새 비밀번호를 입력해 주세요.')}
+    await enter(m.k,box,await unseal(m.k,box));
+  }catch(e){lost(e)}
+  finally{wait(false)}
+})();
