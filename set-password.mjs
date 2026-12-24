@@ -34,8 +34,8 @@ if (existsSync('vault.json') && !process.argv.includes('--reset')) {
   catch { console.error('비밀번호가 맞지 않습니다.'); process.exit(1) }
 } else sites = JSON.parse(readFileSync('sites.json', 'utf8')).map((s, i) => ({ ...s, order: (i + 1) * 10 }));
 
-const pw = await ask('새 비밀번호 (10자 이상): ');
-if (pw.length < 10) { console.error('10자 이상으로 정해 주세요. 바뀐 것은 없습니다.'); process.exit(1) }
+const pw = await ask('새 비밀번호 (4자 이상): ');
+if (pw.length < 4) { console.error('4자 이상으로 정해 주세요. 바뀐 것은 없습니다.'); process.exit(1) }
 if (pw !== await ask('한 번 더: ')) { console.error('두 번이 서로 다릅니다. 바뀐 것은 없습니다.'); process.exit(1) }
 const salt = newSalt();
 writeFileSync('vault.json', JSON.stringify({ v: 1, iter: ITER, salt, ...await seal(await deriveKey(pw, salt), { sites, updated: Date.now() }) }) + '\n');
